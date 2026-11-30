@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeInventoryMetrics,
   extractApiErrorDetail,
+  normalizeProductsPage,
   parseProductQuery,
   validateCategoryName,
   validateFastApiLogin,
@@ -187,5 +188,50 @@ test('extractApiErrorDetail handles FastAPI string and 422 validation array erro
     'String should have at least 8 characters'
   );
   assert.equal(extractApiErrorDetail(null, 500), 'Request failed with status 500');
+});
+
+test('normalizeProductsPage detects next pages for FastAPI array responses and Express objects', () => {
+  const makeProduct = (id: number) => ({
+    id,
+    name: `Item ${id}`,
+    description: `Desc ${id}`,
+    price: 10,
+    quantity: 5,
+    category_id: 1,
+    category: { id: 1, name: 'Audio' },
+    tags: [],
+  });
+
+  // FastAPI limit+1 probe: 11 items returned when page size is 10 -> hasMore = true, items trimmed to 10
+  const page1 = normalizeProductsPage(
+    Array.from({ length: 11 }, (_, i) => makeProduct(i + 1)),
+    0,
+    10
+  );
+  assert.equal(page1.items.length, 10);
+  assert.equal(page1.hasMore, true);
+  assert.equal(page1.totalIsExact, false);
+
+  // FastAPI final page: 1 item returned at skip=10 -> hasMore = false, exact total = 11
+  const page2 = normalizeProductsPage([makeProduct(11)], 10, 10);
+  assert.equal(page2.items.length, 1);
+  assert.equal(page2.hasMore, false);
+  assert.equal(page2.total, 11);
+  assert.equal(page2.totalIsExact, true);
+
+  // Express paginated object
+  const expressPage = normalizeProductsPage(
+    {
+      items: Array.from({ length: 10 }, (_, i) => makeProduct(i + 1)),
+      total: 11,
+      skip: 0,
+      limit: 10,
+    },
+    0,
+    10
+  );
+  assert.equal(expressPage.hasMore, true);
+  assert.equal(expressPage.total, 11);
+  assert.equal(expressPage.totalIsExact, true);
 });
 

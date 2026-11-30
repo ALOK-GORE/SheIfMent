@@ -15,6 +15,8 @@ import { computeInventoryMetrics, formatCurrency } from '../lib/validation.ts';
 interface InventoryViewProps {
   products: ProductResponse[];
   total: number;
+  hasMore: boolean;
+  totalIsExact: boolean;
   skip: number;
   limit: number;
   categories: CategoryResponse[];
@@ -40,6 +42,8 @@ interface InventoryViewProps {
 export function InventoryView({
   products,
   total,
+  hasMore,
+  totalIsExact,
   skip,
   limit,
   categories,
@@ -67,10 +71,11 @@ export function InventoryView({
 
   const metrics = useMemo(() => computeInventoryMetrics(products), [products]);
   const hasFilters = Boolean(selectedCategoryId || maxPrice || search.trim());
-  const showingStart = total === 0 ? 0 : skip + 1;
-  const showingEnd = Math.min(skip + products.length, total);
+  const showingStart = products.length === 0 ? 0 : skip + 1;
+  const showingEnd = skip + products.length;
+  const totalLabel = totalIsExact ? String(total) : `${showingEnd}+`;
   const hasPrev = skip > 0;
-  const hasNext = skip + limit < total;
+  const hasNext = hasMore;
 
   const handleConfirmDelete = async (product: ProductResponse) => {
     setActionError(null);
@@ -118,7 +123,7 @@ export function InventoryView({
         <div className="px-5 py-4 bg-white dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">Matching Products</div>
           <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {total}
+            {totalLabel}
           </div>
         </div>
         <div className="px-5 py-4 bg-white dark:bg-[#111827]">
@@ -428,7 +433,7 @@ export function InventoryView({
         {/* Pagination Footer */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 text-xs text-slate-600 dark:text-slate-400">
           <div className="font-mono tabular-nums">
-            Showing {showingStart}–{showingEnd} of {total}
+            Showing {showingStart}–{showingEnd} of {totalLabel}
             <span className="mx-2 text-slate-300 dark:text-slate-700">|</span>
             skip={skip}, limit={limit}
           </div>
@@ -437,7 +442,7 @@ export function InventoryView({
               type="button"
               disabled={!hasPrev || loading}
               onClick={() => onPageChange(Math.max(0, skip - limit))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 enabled:cursor-pointer enabled:hover:bg-slate-100 enabled:hover:border-slate-300 enabled:hover:text-slate-900 dark:enabled:hover:bg-slate-800 dark:enabled:hover:border-slate-600 dark:enabled:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>Previous</span>
@@ -446,7 +451,7 @@ export function InventoryView({
               type="button"
               disabled={!hasNext || loading}
               onClick={() => onPageChange(skip + limit)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 enabled:cursor-pointer enabled:hover:bg-slate-100 enabled:hover:border-slate-300 enabled:hover:text-slate-900 dark:enabled:hover:bg-slate-800 dark:enabled:hover:border-slate-600 dark:enabled:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               <span>Next</span>
               <ChevronRight className="w-3.5 h-3.5" />

@@ -23,6 +23,8 @@ function SheIfMentShell() {
   // Data state
   const [products, setProducts] = useState<ProductResponse[]>([]);
   const [totalProducts, setTotalProducts] = useState(0);
+  const [hasMoreProducts, setHasMoreProducts] = useState(false);
+  const [totalIsExact, setTotalIsExact] = useState(true);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
   const [tags, setTags] = useState<TagResponse[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +79,8 @@ function SheIfMentShell() {
       });
       setProducts(data.items);
       setTotalProducts(data.total);
+      setHasMoreProducts(Boolean(data.hasMore));
+      setTotalIsExact(data.totalIsExact !== false);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load inventory.');
     } finally {
@@ -189,6 +193,8 @@ function SheIfMentShell() {
           <InventoryView
             products={products}
             total={totalProducts}
+            hasMore={hasMoreProducts}
+            totalIsExact={totalIsExact}
             skip={skip}
             limit={limit}
             categories={categories}

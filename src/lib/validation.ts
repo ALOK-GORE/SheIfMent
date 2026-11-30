@@ -1,4 +1,9 @@
-import type { ProductFilterParams, ProductPayload, ProductResponse } from '../types/inventory.ts';
+import type {
+  PaginatedProductsResponse,
+  ProductFilterParams,
+  ProductPayload,
+  ProductResponse,
+} from '../types/inventory.ts';
 
 export type ValidationResult<T> =
   | { ok: true; data: T }
@@ -218,5 +223,34 @@ export function extractApiErrorDetail(data: unknown, status: number): string {
     }
   }
   return `Request failed with status ${status}`;
+}
+
+export function normalizeProductsPage(
+  res: PaginatedProductsResponse | ProductResponse[],
+  skip: number,
+  limit: number
+): PaginatedProductsResponse {
+  if (!Array.isArray(res)) {
+    return {
+      ...res,
+      hasMore: res.skip + res.items.length < res.total,
+      totalIsExact: true,
+    };
+  }
+
+  const hasMore = res.length > limit;
+  const pageItems = (hasMore ? res.slice(0, limit) : res).map((p) => ({
+    ...p,
+    category_id: p.category_id ?? p.category.id,
+  }));
+
+  return {
+    items: pageItems,
+    total: skip + pageItems.length,
+    skip,
+    limit,
+    hasMore,
+    totalIsExact: !hasMore,
+  };
 }
 

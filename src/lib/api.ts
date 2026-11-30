@@ -5,7 +5,7 @@ import type {
   ProductResponse,
   TagResponse,
 } from '../types/inventory.ts';
-import { extractApiErrorDetail } from './validation.ts';
+import { extractApiErrorDetail, normalizeProductsPage } from './validation.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -76,9 +76,13 @@ export const api = {
     max_price?: number;
     search?: string;
   }): Promise<PaginatedProductsResponse> {
+    const skip = params.skip ?? 0;
+    const requestedLimit = params.limit ?? 20;
+    const fetchLimit = IS_FASTAPI_MODE ? Math.min(requestedLimit + 1, 100) : requestedLimit;
+
     const searchParams = new URLSearchParams();
-    if (params.skip !== undefined) searchParams.set('skip', String(params.skip));
-    if (params.limit !== undefined) searchParams.set('limit', String(params.limit));
+    searchParams.set('skip', String(skip));
+    searchParams.set('limit', String(fetchLimit));
     if (params.category_id !== undefined) searchParams.set('category_id', String(params.category_id));
     if (params.max_price !== undefined) searchParams.set('max_price', String(params.max_price));
     if (params.search) searchParams.set('search', params.search);
@@ -86,19 +90,7 @@ export const api = {
     const res = await request<PaginatedProductsResponse | ProductResponse[]>(
       `/products${qs ? `?${qs}` : ''}`
     );
-    if (Array.isArray(res)) {
-      const normalized = res.map((p) => ({
-        ...p,
-        category_id: p.category_id ?? p.category.id,
-      }));
-      return {
-        items: normalized,
-        total: (params.skip ?? 0) + normalized.length,
-        skip: params.skip ?? 0,
-        limit: params.limit ?? 20,
-      };
-    }
-    return res;
+    return normalizeProductsPage(res, skip, requestedLimit);
   },
 
   createProduct(payload: ProductPayload, token: string | null): Promise<ProductResponse> {

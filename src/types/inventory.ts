@@ -30,6 +30,8 @@ export interface PaginatedProductsResponse {
   total: number;
   skip: number;
   limit: number;
+  hasMore?: boolean;
+  totalIsExact?: boolean;
 }
 
 export interface CategoryResponse {
