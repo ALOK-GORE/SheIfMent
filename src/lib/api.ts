@@ -5,6 +5,7 @@ import type {
   ProductResponse,
   TagResponse,
 } from '../types/inventory.ts';
+import { extractApiErrorDetail } from './validation.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -15,7 +16,20 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || '/api';
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+export const IS_FASTAPI_MODE = Boolean(RAW_API_BASE);
+export const API_BASE = RAW_API_BASE ? RAW_API_BASE.replace(/\/$/, '') : '/api';
+
+export interface FastApiUser {
+  id: number;
+  username: string;
+  email: string;
+}
+
+export interface FastApiTokenResponse {
+  access_token: string;
+  token_type: string;
+}
 
 async function request<T>(
   path: string,
@@ -48,11 +62,7 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const detail =
-      data && typeof data === 'object' && 'detail' in data && typeof (data as { detail: unknown }).detail === 'string'
-        ? (data as { detail: string }).detail
-        : `Request failed with status ${res.status}`;
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, extractApiErrorDetail(data, res.status));
   }
 
   return data as T;
@@ -169,5 +179,27 @@ export const api = {
 
   deleteTag(tagId: number, token: string | null): Promise<void> {
     return request<void>(`/tags/${tagId}`, { method: 'DELETE' }, token);
+  },
+
+  authRegister(payload: {
+    username: string;
+    email: string;
+    password: string;
+  }): Promise<FastApiUser & { message: string }> {
+    return request<FastApiUser & { message: string }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  authLogin(payload: { email: string; password: string }): Promise<FastApiTokenResponse> {
+    return request<FastApiTokenResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  authMe(token: string): Promise<FastApiUser> {
+    return request<FastApiUser>('/auth/me', {}, token);
   },
 };

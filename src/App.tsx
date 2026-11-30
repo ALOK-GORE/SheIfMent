@@ -7,6 +7,7 @@ import { CategoriesTagsView } from './components/CategoriesTagsView.tsx';
 import { OverviewApiView } from './components/OverviewApiView.tsx';
 import { ProductModal } from './components/ProductModal.tsx';
 import { ProductTagsModal } from './components/ProductTagsModal.tsx';
+import { FastAPIAuthModal } from './components/FastAPIAuthModal.tsx';
 import { api } from './lib/api.ts';
 import type {
   CategoryResponse,
@@ -278,6 +279,8 @@ function SheIfMentShell() {
         onAttachTag={handleAttachTag}
         onDetachTag={handleDetachTag}
       />
+
+      <FastAPIAuthModal />
     </div>
   );
 }

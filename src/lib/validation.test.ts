@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeInventoryMetrics,
+  extractApiErrorDetail,
   parseProductQuery,
   validateCategoryName,
+  validateFastApiLogin,
+  validateFastApiRegister,
   validateProductPayload,
   validateTagName,
 } from './validation.ts';
@@ -147,3 +150,42 @@ test('computeInventoryMetrics aggregates units, value, and low stock accurately'
   assert.equal(metrics.totalValue, 805);
   assert.equal(metrics.lowStockCount, 1);
 });
+
+test('validateFastApiLogin and validateFastApiRegister enforce FastAPI user rules', () => {
+  const loginOk = validateFastApiLogin({ email: '  Dev@Example.com ', password: 'secret' });
+  assert.equal(loginOk.ok, true);
+  if (loginOk.ok) {
+    assert.equal(loginOk.data.email, 'dev@example.com');
+  }
+  assert.equal(validateFastApiLogin({ email: 'bad-email', password: 'secret' }).ok, false);
+  assert.equal(validateFastApiLogin({ email: 'a@b.com', password: '' }).ok, false);
+
+  const regOk = validateFastApiRegister({
+    username: '  alok  ',
+    email: 'Alok@Example.com',
+    password: 'password123',
+  });
+  assert.equal(regOk.ok, true);
+  if (regOk.ok) {
+    assert.equal(regOk.data.username, 'alok');
+    assert.equal(regOk.data.email, 'alok@example.com');
+  }
+  assert.equal(
+    validateFastApiRegister({ username: 'a', email: 'a@b.com', password: 'password123' }).ok,
+    false
+  );
+  assert.equal(
+    validateFastApiRegister({ username: 'alok', email: 'a@b.com', password: 'short' }).ok,
+    false
+  );
+});
+
+test('extractApiErrorDetail handles FastAPI string and 422 validation array errors', () => {
+  assert.equal(extractApiErrorDetail({ detail: 'Invalid email or password' }, 401), 'Invalid email or password');
+  assert.equal(
+    extractApiErrorDetail({ detail: [{ msg: 'String should have at least 8 characters' }] }, 422),
+    'String should have at least 8 characters'
+  );
+  assert.equal(extractApiErrorDetail(null, 500), 'Request failed with status 500');
+});
+

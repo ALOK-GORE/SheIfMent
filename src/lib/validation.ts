@@ -157,3 +157,66 @@ export function formatCurrency(value: number): string {
     maximumFractionDigits: 2,
   }).format(value);
 }
+
+export interface FastApiLoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface FastApiRegisterPayload {
+  username: string;
+  email: string;
+  password: string;
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateFastApiLogin(input: {
+  email: string;
+  password: string;
+}): ValidationResult<FastApiLoginPayload> {
+  const email = input.email.trim().toLowerCase();
+  if (!SIMPLE_EMAIL_RE.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  if (input.password.length < 1 || input.password.length > 128) {
+    return { ok: false, error: 'Please enter your password.' };
+  }
+  return { ok: true, data: { email, password: input.password } };
+}
+
+export function validateFastApiRegister(input: {
+  username: string;
+  email: string;
+  password: string;
+}): ValidationResult<FastApiRegisterPayload> {
+  const username = input.username.trim();
+  if (username.length < 2 || username.length > 50) {
+    return { ok: false, error: 'Username must be between 2 and 50 characters.' };
+  }
+  const email = input.email.trim().toLowerCase();
+  if (!SIMPLE_EMAIL_RE.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+  if (input.password.length < 8 || input.password.length > 100) {
+    return { ok: false, error: 'Password must be between 8 and 100 characters.' };
+  }
+  return { ok: true, data: { username, email, password: input.password } };
+}
+
+export function extractApiErrorDetail(data: unknown, status: number): string {
+  if (data && typeof data === 'object' && 'detail' in data) {
+    const detail = (data as { detail: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) {
+      return detail;
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const first = detail[0];
+      if (first && typeof first === 'object' && 'msg' in first && typeof first.msg === 'string') {
+        return first.msg;
+      }
+    }
+  }
+  return `Request failed with status ${status}`;
+}
+
