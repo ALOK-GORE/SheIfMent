@@ -8,21 +8,29 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(),
-  username: text('username').notNull(),
+  username: text('username').notNull().unique(),
   email: text('email').notNull().unique(),
+  hashedPassword: text('hashed_password').notNull(),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-export const categories = pgTable('categories', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull().unique(),
-});
+export const categories = pgTable(
+  'categories',
+  {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => [uniqueIndex('uq_categories_user_name').on(table.userId, table.name)]
+);
 
 export const products = pgTable('products', {
   id: serial('id').primaryKey(),
@@ -33,12 +41,22 @@ export const products = pgTable('products', {
   categoryId: integer('category_id')
     .notNull()
     .references(() => categories.id, { onDelete: 'restrict' }),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
 });
 
-export const tags = pgTable('tags', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull().unique(),
-});
+export const tags = pgTable(
+  'tags',
+  {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (table) => [uniqueIndex('uq_tags_user_name').on(table.userId, table.name)]
+);
 
 export const productTags = pgTable(
   'product_tags',
@@ -53,11 +71,25 @@ export const productTags = pgTable(
   (table) => [primaryKey({ columns: [table.productId, table.tagId] })]
 );
 
-export const categoriesRelations = relations(categories, ({ many }) => ({
+export const usersRelations = relations(users, ({ many }) => ({
+  categories: many(categories),
+  products: many(products),
+  tags: many(tags),
+}));
+
+export const categoriesRelations = relations(categories, ({ one, many }) => ({
+  owner: one(users, {
+    fields: [categories.userId],
+    references: [users.id],
+  }),
   products: many(products),
 }));
 
 export const productsRelations = relations(products, ({ one, many }) => ({
+  owner: one(users, {
+    fields: [products.userId],
+    references: [users.id],
+  }),
   category: one(categories, {
     fields: [products.categoryId],
     references: [categories.id],
@@ -65,7 +97,11 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   productTags: many(productTags),
 }));
 
-export const tagsRelations = relations(tags, ({ many }) => ({
+export const tagsRelations = relations(tags, ({ one, many }) => ({
+  owner: one(users, {
+    fields: [tags.userId],
+    references: [users.id],
+  }),
   productTags: many(productTags),
 }));
 

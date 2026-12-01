@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import type { ProductResponse, TagResponse } from '../types/inventory.ts';
 
@@ -6,7 +6,7 @@ interface ProductTagsModalProps {
   product: ProductResponse | null;
   allTags: TagResponse[];
   isAuthenticated: boolean;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onClose: () => void;
   onAttachTag: (productId: number, tagId: number) => Promise<void>;
   onDetachTag: (productId: number, tagId: number) => Promise<void>;
@@ -23,6 +23,18 @@ export function ProductTagsModal({
 }: ProductTagsModalProps) {
   const [busyTagId, setBusyTagId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setError(null);
+    if (!product) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [product, onClose]);
 
   if (!product) return null;
 
@@ -54,6 +66,11 @@ export function ProductTagsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="tags-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">

@@ -8,6 +8,7 @@ import {
   Search,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { CategoryResponse, ProductResponse } from '../types/inventory.ts';
 import { computeInventoryMetrics, formatCurrency } from '../lib/validation.ts';
@@ -36,7 +37,8 @@ interface InventoryViewProps {
   onOpenEdit: (product: ProductResponse) => void;
   onOpenTags: (product: ProductResponse) => void;
   onDeleteProduct: (product: ProductResponse) => Promise<void>;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
+  onGoToTaxonomy: () => void;
 }
 
 export function InventoryView({
@@ -64,6 +66,7 @@ export function InventoryView({
   onOpenTags,
   onDeleteProduct,
   onSignIn,
+  onGoToTaxonomy,
 }: InventoryViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -159,12 +162,22 @@ export function InventoryView({
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="filter-search"
-              type="search"
+              type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Name or description..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Name, description, category, or tag..."
+              className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -200,8 +213,8 @@ export function InventoryView({
           <input
             id="filter-max-price"
             type="number"
-            min="1"
-            step="1"
+            min="0.01"
+            step="any"
             value={maxPrice}
             onChange={(e) => onMaxPriceChange(e.target.value)}
             placeholder="Any"
@@ -306,14 +319,18 @@ export function InventoryView({
                 <tr>
                   <td colSpan={7} className="py-12 px-4 text-center">
                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                      No matching products found
+                      {hasFilters ? 'No matching products found' : 'No products yet'}
                     </p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       {hasFilters
                         ? 'Try broadening your category, search, or max price filters.'
-                        : 'Create your first inventory item to populate the catalog.'}
+                        : !isAuthenticated
+                          ? 'Products, categories, prices, and stock levels will appear here once added.'
+                          : categories.length === 0
+                            ? 'Create a category first, then add your products here.'
+                            : 'Add a product to populate your inventory.'}
                     </p>
-                    {hasFilters && (
+                    {hasFilters ? (
                       <button
                         type="button"
                         onClick={onResetFilters}
@@ -321,7 +338,23 @@ export function InventoryView({
                       >
                         Clear filters
                       </button>
-                    )}
+                    ) : isAuthenticated && categories.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={onGoToTaxonomy}
+                        className="mt-3 px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                      >
+                        Create category
+                      </button>
+                    ) : isAuthenticated ? (
+                      <button
+                        type="button"
+                        onClick={onOpenCreate}
+                        className="mt-3 px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                      >
+                        New Product
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ) : (

@@ -150,6 +150,12 @@ test('computeInventoryMetrics aggregates units, value, and low stock accurately'
   assert.equal(metrics.totalUnits, 13);
   assert.equal(metrics.totalValue, 805);
   assert.equal(metrics.lowStockCount, 1);
+
+  const emptyMetrics = computeInventoryMetrics([]);
+  assert.equal(emptyMetrics.totalProducts, 0);
+  assert.equal(emptyMetrics.totalUnits, 0);
+  assert.equal(emptyMetrics.totalValue, 0);
+  assert.equal(emptyMetrics.lowStockCount, 0);
 });
 
 test('validateFastApiLogin and validateFastApiRegister enforce FastAPI user rules', () => {

@@ -1,6 +1,26 @@
-import { and, asc, count, eq, ilike, lte, or } from 'drizzle-orm';
-import { db } from './index.ts';
+import { and, asc, count, eq, exists, ilike, lte, or } from 'drizzle-orm';
+import { db, isPostgresConfigured } from './index.ts';
 import { categories, products, productTags, tags } from './schema.ts';
+import {
+  localAttachTagToProduct,
+  LocalConflictError,
+  localCreateCategory,
+  localCreateProduct,
+  localCreateTag,
+  localDeleteCategory,
+  localDeleteProduct,
+  localDeleteTag,
+  localDetachTagFromProduct,
+  localGetCategoryById,
+  localGetProductById,
+  localGetTagById,
+  localListCategories,
+  localListProducts,
+  localListTags,
+  LocalNotFoundError,
+  localUpdateCategory,
+  localUpdateProduct,
+} from './localStore.ts';
 import type {
   CategoryResponse,
   PaginatedProductsResponse,
@@ -30,6 +50,20 @@ function getPgErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const errObj = error as { code?: string; cause?: { code?: string } };
   return errObj.code ?? errObj.cause?.code;
+}
+
+function rethrowLocalError(error: unknown): never {
+  if (error instanceof LocalConflictError) {
+    throw new ConflictError(error.message, error);
+  }
+  if (error instanceof LocalNotFoundError) {
+    throw new NotFoundError(error.message);
+  }
+  throw error;
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 }
 
 type ProductQueryRow = {
@@ -62,22 +96,45 @@ function mapProductRow(row: ProductQueryRow): ProductResponse {
 }
 
 export async function listProducts(
+  userId: number,
   params: ProductFilterParams
 ): Promise<PaginatedProductsResponse> {
+  if (!isPostgresConfigured) {
+    return localListProducts(userId, params);
+  }
+
   try {
-    const conditions = [];
+    const conditions = [eq(products.userId, userId)];
     if (params.category_id !== undefined) {
       conditions.push(eq(products.categoryId, params.category_id));
     }
     if (params.max_price !== undefined) {
       conditions.push(lte(products.price, params.max_price));
     }
-    if (params.search) {
-      const pattern = `%${params.search}%`;
-      conditions.push(or(ilike(products.name, pattern), ilike(products.description, pattern)));
+    if (params.search?.trim()) {
+      const pattern = `%${escapeLike(params.search.trim())}%`;
+      conditions.push(
+        or(
+          ilike(products.name, pattern),
+          ilike(products.description, pattern),
+          exists(
+            db
+              .select({ id: categories.id })
+              .from(categories)
+              .where(and(eq(categories.id, products.categoryId), ilike(categories.name, pattern)))
+          ),
+          exists(
+            db
+              .select({ tagId: productTags.tagId })
+              .from(productTags)
+              .innerJoin(tags, eq(tags.id, productTags.tagId))
+              .where(and(eq(productTags.productId, products.id), ilike(tags.name, pattern)))
+          )
+        )!
+      );
     }
 
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const whereClause = and(...conditions);
 
     const [{ value: total }] = await db
       .select({ value: count() })
@@ -111,10 +168,17 @@ export async function listProducts(
   }
 }
 
-export async function getProductById(productId: number): Promise<ProductResponse | null> {
+export async function getProductById(
+  userId: number,
+  productId: number
+): Promise<ProductResponse | null> {
+  if (!isPostgresConfigured) {
+    return localGetProductById(userId, productId);
+  }
+
   try {
     const row = await db.query.products.findFirst({
-      where: eq(products.id, productId),
+      where: and(eq(products.id, productId), eq(products.userId, userId)),
       with: {
         category: true,
         productTags: {
@@ -131,10 +195,21 @@ export async function getProductById(productId: number): Promise<ProductResponse
   }
 }
 
-export async function createProduct(payload: ProductPayload): Promise<ProductResponse> {
+export async function createProduct(
+  userId: number,
+  payload: ProductPayload
+): Promise<ProductResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localCreateProduct(userId, payload);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const existingCategory = await db.query.categories.findFirst({
-      where: eq(categories.id, payload.category_id),
+      where: and(eq(categories.id, payload.category_id), eq(categories.userId, userId)),
     });
     if (!existingCategory) {
       throw new NotFoundError('Category not found');
@@ -148,10 +223,11 @@ export async function createProduct(payload: ProductPayload): Promise<ProductRes
         price: payload.price,
         quantity: payload.quantity,
         categoryId: payload.category_id,
+        userId,
       })
       .returning({ id: products.id });
 
-    const created = await getProductById(inserted.id);
+    const created = await getProductById(userId, inserted.id);
     if (!created) {
       throw new Error('Product was created but could not be reloaded.');
     }
@@ -170,12 +246,21 @@ export async function createProduct(payload: ProductPayload): Promise<ProductRes
 }
 
 export async function updateProduct(
+  userId: number,
   productId: number,
   payload: ProductPayload
 ): Promise<ProductResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localUpdateProduct(userId, productId, payload);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const existingCategory = await db.query.categories.findFirst({
-      where: eq(categories.id, payload.category_id),
+      where: and(eq(categories.id, payload.category_id), eq(categories.userId, userId)),
     });
     if (!existingCategory) {
       throw new NotFoundError('Category not found');
@@ -190,14 +275,14 @@ export async function updateProduct(
         quantity: payload.quantity,
         categoryId: payload.category_id,
       })
-      .where(eq(products.id, productId))
+      .where(and(eq(products.id, productId), eq(products.userId, userId)))
       .returning({ id: products.id });
 
     if (updated.length === 0) {
       throw new NotFoundError('Product not found');
     }
 
-    const reloaded = await getProductById(productId);
+    const reloaded = await getProductById(userId, productId);
     if (!reloaded) {
       throw new NotFoundError('Product not found');
     }
@@ -215,11 +300,20 @@ export async function updateProduct(
   }
 }
 
-export async function deleteProduct(productId: number): Promise<void> {
+export async function deleteProduct(userId: number, productId: number): Promise<void> {
+  if (!isPostgresConfigured) {
+    try {
+      localDeleteProduct(userId, productId);
+      return;
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const deleted = await db
       .delete(products)
-      .where(eq(products.id, productId))
+      .where(and(eq(products.id, productId), eq(products.userId, userId)))
       .returning({ id: products.id });
 
     if (deleted.length === 0) {
@@ -235,13 +329,26 @@ export async function deleteProduct(productId: number): Promise<void> {
 }
 
 export async function attachTagToProduct(
+  userId: number,
   productId: number,
   tagId: number
 ): Promise<ProductResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localAttachTagToProduct(userId, productId, tagId);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const [existingProduct, existingTag] = await Promise.all([
-      db.query.products.findFirst({ where: eq(products.id, productId) }),
-      db.query.tags.findFirst({ where: eq(tags.id, tagId) }),
+      db.query.products.findFirst({
+        where: and(eq(products.id, productId), eq(products.userId, userId)),
+      }),
+      db.query.tags.findFirst({
+        where: and(eq(tags.id, tagId), eq(tags.userId, userId)),
+      }),
     ]);
 
     if (!existingTag) {
@@ -256,7 +363,7 @@ export async function attachTagToProduct(
       .values({ productId, tagId })
       .onConflictDoNothing();
 
-    const reloaded = await getProductById(productId);
+    const reloaded = await getProductById(userId, productId);
     if (!reloaded) {
       throw new NotFoundError('Product not found');
     }
@@ -271,12 +378,21 @@ export async function attachTagToProduct(
 }
 
 export async function detachTagFromProduct(
+  userId: number,
   productId: number,
   tagId: number
 ): Promise<ProductResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localDetachTagFromProduct(userId, productId, tagId);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const existingProduct = await db.query.products.findFirst({
-      where: eq(products.id, productId),
+      where: and(eq(products.id, productId), eq(products.userId, userId)),
     });
     if (!existingProduct) {
       throw new NotFoundError('Product not found');
@@ -286,7 +402,7 @@ export async function detachTagFromProduct(
       .delete(productTags)
       .where(and(eq(productTags.productId, productId), eq(productTags.tagId, tagId)));
 
-    const reloaded = await getProductById(productId);
+    const reloaded = await getProductById(userId, productId);
     if (!reloaded) {
       throw new NotFoundError('Product not found');
     }
@@ -300,9 +416,14 @@ export async function detachTagFromProduct(
   }
 }
 
-export async function listCategories(): Promise<CategoryResponse[]> {
+export async function listCategories(userId: number): Promise<CategoryResponse[]> {
+  if (!isPostgresConfigured) {
+    return localListCategories(userId);
+  }
+
   try {
     const rows = await db.query.categories.findMany({
+      where: eq(categories.userId, userId),
       orderBy: [asc(categories.id)],
       with: {
         products: {
@@ -326,10 +447,17 @@ export async function listCategories(): Promise<CategoryResponse[]> {
   }
 }
 
-export async function getCategoryById(categoryId: number): Promise<CategoryResponse | null> {
+export async function getCategoryById(
+  userId: number,
+  categoryId: number
+): Promise<CategoryResponse | null> {
+  if (!isPostgresConfigured) {
+    return localGetCategoryById(userId, categoryId);
+  }
+
   try {
     const row = await db.query.categories.findFirst({
-      where: eq(categories.id, categoryId),
+      where: and(eq(categories.id, categoryId), eq(categories.userId, userId)),
       with: {
         products: {
           orderBy: [asc(products.id)],
@@ -352,11 +480,19 @@ export async function getCategoryById(categoryId: number): Promise<CategoryRespo
   }
 }
 
-export async function createCategory(name: string): Promise<CategoryResponse> {
+export async function createCategory(userId: number, name: string): Promise<CategoryResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localCreateCategory(userId, name);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const [inserted] = await db
       .insert(categories)
-      .values({ name })
+      .values({ name, userId })
       .returning();
 
     return {
@@ -374,21 +510,30 @@ export async function createCategory(name: string): Promise<CategoryResponse> {
 }
 
 export async function updateCategory(
+  userId: number,
   categoryId: number,
   name: string
 ): Promise<CategoryResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localUpdateCategory(userId, categoryId, name);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const updated = await db
       .update(categories)
       .set({ name })
-      .where(eq(categories.id, categoryId))
+      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
       .returning({ id: categories.id });
 
     if (updated.length === 0) {
       throw new NotFoundError('Category not found');
     }
 
-    const reloaded = await getCategoryById(categoryId);
+    const reloaded = await getCategoryById(userId, categoryId);
     if (!reloaded) {
       throw new NotFoundError('Category not found');
     }
@@ -405,11 +550,20 @@ export async function updateCategory(
   }
 }
 
-export async function deleteCategory(categoryId: number): Promise<void> {
+export async function deleteCategory(userId: number, categoryId: number): Promise<void> {
+  if (!isPostgresConfigured) {
+    try {
+      localDeleteCategory(userId, categoryId);
+      return;
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const deleted = await db
       .delete(categories)
-      .where(eq(categories.id, categoryId))
+      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
       .returning({ id: categories.id });
 
     if (deleted.length === 0) {
@@ -427,9 +581,14 @@ export async function deleteCategory(categoryId: number): Promise<void> {
   }
 }
 
-export async function listTags(): Promise<TagResponse[]> {
+export async function listTags(userId: number): Promise<TagResponse[]> {
+  if (!isPostgresConfigured) {
+    return localListTags(userId);
+  }
+
   try {
     const rows = await db.query.tags.findMany({
+      where: eq(tags.userId, userId),
       orderBy: [asc(tags.id)],
       with: {
         productTags: {
@@ -457,10 +616,14 @@ export async function listTags(): Promise<TagResponse[]> {
   }
 }
 
-export async function getTagById(tagId: number): Promise<TagResponse | null> {
+export async function getTagById(userId: number, tagId: number): Promise<TagResponse | null> {
+  if (!isPostgresConfigured) {
+    return localGetTagById(userId, tagId);
+  }
+
   try {
     const row = await db.query.tags.findFirst({
-      where: eq(tags.id, tagId),
+      where: and(eq(tags.id, tagId), eq(tags.userId, userId)),
       with: {
         productTags: {
           with: {
@@ -487,9 +650,17 @@ export async function getTagById(tagId: number): Promise<TagResponse | null> {
   }
 }
 
-export async function createTag(name: string): Promise<TagResponse> {
+export async function createTag(userId: number, name: string): Promise<TagResponse> {
+  if (!isPostgresConfigured) {
+    try {
+      return localCreateTag(userId, name);
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
-    const [inserted] = await db.insert(tags).values({ name }).returning();
+    const [inserted] = await db.insert(tags).values({ name, userId }).returning();
     return {
       id: inserted.id,
       name: inserted.name,
@@ -504,11 +675,20 @@ export async function createTag(name: string): Promise<TagResponse> {
   }
 }
 
-export async function deleteTag(tagId: number): Promise<void> {
+export async function deleteTag(userId: number, tagId: number): Promise<void> {
+  if (!isPostgresConfigured) {
+    try {
+      localDeleteTag(userId, tagId);
+      return;
+    } catch (error) {
+      rethrowLocalError(error);
+    }
+  }
+
   try {
     const deleted = await db
       .delete(tags)
-      .where(eq(tags.id, tagId))
+      .where(and(eq(tags.id, tagId), eq(tags.userId, userId)))
       .returning({ id: tags.id });
 
     if (deleted.length === 0) {

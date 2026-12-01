@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext.tsx';
 import { ThemeProvider } from './contexts/ThemeContext.tsx';
 import { ActiveTab, Header } from './components/Header.tsx';
@@ -7,7 +7,7 @@ import { CategoriesTagsView } from './components/CategoriesTagsView.tsx';
 import { OverviewApiView } from './components/OverviewApiView.tsx';
 import { ProductModal } from './components/ProductModal.tsx';
 import { ProductTagsModal } from './components/ProductTagsModal.tsx';
-import { FastAPIAuthModal } from './components/FastAPIAuthModal.tsx';
+import { AuthModal } from './components/AuthModal.tsx';
 import { api } from './lib/api.ts';
 import type {
   CategoryResponse,
@@ -17,17 +17,17 @@ import type {
 } from './types/inventory.ts';
 
 function SheIfMentShell() {
-  const { user, authError, signIn, getToken, clearAuthError } = useAuth();
+  const { user, openAuthModal, getToken } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('inventory');
 
-  // Data state
+  // Data state (always starts empty until a user signs in)
   const [products, setProducts] = useState<ProductResponse[]>([]);
   const [totalProducts, setTotalProducts] = useState(0);
   const [hasMoreProducts, setHasMoreProducts] = useState(false);
   const [totalIsExact, setTotalIsExact] = useState(true);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
   const [tags, setTags] = useState<TagResponse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Filter & pagination state
@@ -44,25 +44,67 @@ function SheIfMentShell() {
   const [editingProduct, setEditingProduct] = useState<ProductResponse | null>(null);
   const [taggingProductId, setTaggingProductId] = useState<number | null>(null);
 
+  const latestProductsReqRef = useRef(0);
+  const userKey = user ? `${user.id}:${user.email}` : null;
+
+  // Clear all inventory state immediately on sign-out or account change
+  useEffect(() => {
+    latestProductsReqRef.current += 1;
+    setProducts([]);
+    setTotalProducts(0);
+    setHasMoreProducts(false);
+    setTotalIsExact(true);
+    setCategories([]);
+    setTags([]);
+    setLoading(false);
+    setLoadError(null);
+    setSearch('');
+    setDebouncedSearch('');
+    setSelectedCategoryId('');
+    setMaxPrice('');
+    setSkip(0);
+    setProductModalOpen(false);
+    setEditingProduct(null);
+    setTaggingProductId(null);
+  }, [userKey]);
+
+  // Debounce search input cleanly and reset to page 1 only when search changes
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(search);
-      setSkip(0);
-    }, 220);
+      setDebouncedSearch((prev) => {
+        if (prev !== search) {
+          setSkip(0);
+        }
+        return search;
+      });
+    }, 200);
     return () => window.clearTimeout(timer);
   }, [search]);
 
   const fetchTaxonomy = useCallback(async () => {
+    if (!userKey) return;
+    const token = await getToken();
+    if (!token) return;
     try {
-      const [cats, allTags] = await Promise.all([api.getCategories(), api.getTags()]);
+      const [cats, allTags] = await Promise.all([api.getCategories(token), api.getTags(token)]);
       setCategories(cats);
       setTags(allTags);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load categories and tags.');
     }
-  }, []);
+  }, [userKey, getToken]);
 
   const fetchProducts = useCallback(async () => {
+    if (!userKey) {
+      setLoading(false);
+      return;
+    }
+    const token = await getToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    const requestId = ++latestProductsReqRef.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -70,31 +112,44 @@ function SheIfMentShell() {
       const parsedMaxPrice =
         maxPrice.trim() !== '' && Number(maxPrice) > 0 ? Number(maxPrice) : undefined;
 
-      const data = await api.getProducts({
-        skip,
-        limit,
-        category_id: parsedCategory,
-        max_price: parsedMaxPrice,
-        search: debouncedSearch.trim() || undefined,
-      });
+      const data = await api.getProducts(
+        {
+          skip,
+          limit,
+          category_id: parsedCategory,
+          max_price: parsedMaxPrice,
+          search: debouncedSearch.trim() || undefined,
+        },
+        token
+      );
+      if (requestId !== latestProductsReqRef.current) {
+        return;
+      }
       setProducts(data.items);
       setTotalProducts(data.total);
       setHasMoreProducts(Boolean(data.hasMore));
       setTotalIsExact(data.totalIsExact !== false);
     } catch (err) {
+      if (requestId !== latestProductsReqRef.current) {
+        return;
+      }
       setLoadError(err instanceof Error ? err.message : 'Failed to load inventory.');
     } finally {
-      setLoading(false);
+      if (requestId === latestProductsReqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [skip, limit, selectedCategoryId, maxPrice, debouncedSearch]);
+  }, [userKey, getToken, skip, limit, selectedCategoryId, maxPrice, debouncedSearch]);
 
   useEffect(() => {
+    if (!userKey) return;
     fetchTaxonomy();
-  }, [fetchTaxonomy]);
+  }, [userKey, fetchTaxonomy]);
 
   useEffect(() => {
+    if (!userKey) return;
     fetchProducts();
-  }, [fetchProducts]);
+  }, [userKey, fetchProducts]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([fetchProducts(), fetchTaxonomy()]);
@@ -173,23 +228,7 @@ function SheIfMentShell() {
       <Header activeTab={activeTab} onSelectTab={setActiveTab} />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8">
-        {authError && (
-          <div
-            role="alert"
-            className="mb-6 rounded-xl border border-amber-300/70 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-4"
-          >
-            <span>{authError}</span>
-            <button
-              type="button"
-              onClick={clearAuthError}
-              className="underline font-medium shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {activeTab === 'inventory' && (
+        {activeTab === 'inventory' ? (
           <InventoryView
             products={products}
             total={totalProducts}
@@ -226,42 +265,55 @@ function SheIfMentShell() {
               setSkip(0);
             }}
             onOpenCreate={() => {
+              if (!user) {
+                openAuthModal();
+                return;
+              }
               setProductModalMode('create');
               setEditingProduct(null);
               setProductModalOpen(true);
             }}
             onOpenEdit={(product) => {
+              if (!user) {
+                openAuthModal();
+                return;
+              }
               setProductModalMode('edit');
               setEditingProduct(product);
               setProductModalOpen(true);
             }}
-            onOpenTags={(product) => setTaggingProductId(product.id)}
+            onOpenTags={(product) => {
+              if (!user) {
+                openAuthModal();
+                return;
+              }
+              setTaggingProductId(product.id);
+            }}
             onDeleteProduct={handleDeleteProduct}
-            onSignIn={signIn}
+            onSignIn={openAuthModal}
+            onGoToTaxonomy={() => setActiveTab('taxonomy')}
           />
-        )}
-
-        {activeTab === 'taxonomy' && (
+        ) : activeTab === 'taxonomy' ? (
           <CategoriesTagsView
             categories={categories}
             tags={tags}
             isAuthenticated={Boolean(user)}
-            onSignIn={signIn}
+            onSignIn={openAuthModal}
             onCreateCategory={handleCreateCategory}
             onUpdateCategory={handleUpdateCategory}
             onDeleteCategory={handleDeleteCategory}
             onCreateTag={handleCreateTag}
             onDeleteTag={handleDeleteTag}
           />
+        ) : (
+          <OverviewApiView />
         )}
-
-        {activeTab === 'api' && <OverviewApiView />}
       </main>
 
       <footer className="border-t border-slate-200 dark:border-slate-800/80 py-5">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>SheIfMent · Inventory Management API Showcase</span>
-          <span>PostgreSQL · Drizzle ORM · REST API</span>
+          <span>PostgreSQL · Per-User Inventory · REST API</span>
         </div>
       </footer>
 
@@ -271,8 +323,9 @@ function SheIfMentShell() {
         initialProduct={editingProduct}
         categories={categories}
         isAuthenticated={Boolean(user)}
-        onSignIn={signIn}
+        onSignIn={openAuthModal}
         onClose={() => setProductModalOpen(false)}
+        onGoToTaxonomy={() => setActiveTab('taxonomy')}
         onSubmit={handleSaveProduct}
       />
 
@@ -280,13 +333,13 @@ function SheIfMentShell() {
         product={taggingProduct}
         allTags={tags}
         isAuthenticated={Boolean(user)}
-        onSignIn={signIn}
+        onSignIn={openAuthModal}
         onClose={() => setTaggingProductId(null)}
         onAttachTag={handleAttachTag}
         onDetachTag={handleDetachTag}
       />
 
-      <FastAPIAuthModal />
+      <AuthModal />
     </div>
   );
 }

@@ -36,16 +36,16 @@ const ENDPOINTS: EndpointSpec[] = [
     method: 'GET',
     path: `${API_BASE}/products?skip=0&limit=5`,
     testPath: `${API_BASE}/products?skip=0&limit=5`,
-    access: 'Public',
-    purpose: 'List products with pagination, category_id, max_price, and search filters',
+    access: 'Bearer Token',
+    purpose: 'List your products with pagination, category_id, max_price, and search filters',
   },
   {
     id: 'products-one',
     method: 'GET',
     path: `${API_BASE}/products/{id}`,
     testPath: `${API_BASE}/products/1`,
-    access: 'Public',
-    purpose: 'Retrieve a single product with joined category and tags',
+    access: 'Bearer Token',
+    purpose: 'Retrieve one of your products with joined category and tags',
   },
   {
     id: 'products-create',
@@ -53,13 +53,13 @@ const ENDPOINTS: EndpointSpec[] = [
     path: `${API_BASE}/products`,
     testPath: `${API_BASE}/products`,
     access: 'Bearer Token',
-    purpose: 'Create a validated product (returns 401 when signed out)',
+    purpose: 'Create a validated product owned by the signed-in account',
     sampleBody: {
       name: 'Demo Desk Mat',
       description: 'Stitched wool desk pad for workspace organization',
       price: 45,
       quantity: 12,
-      category_id: 2,
+      category_id: 1,
     },
   },
   {
@@ -68,41 +68,41 @@ const ENDPOINTS: EndpointSpec[] = [
     path: `${API_BASE}/products/{id}/tags/{tag_id}`,
     testPath: `${API_BASE}/products/1/tags/1`,
     access: 'Bearer Token',
-    purpose: 'Attach a tag to a product (idempotent composite key insert)',
+    purpose: 'Attach one of your tags to your product (idempotent composite key)',
   },
   {
     id: 'categories-list',
     method: 'GET',
     path: `${API_BASE}/categories`,
     testPath: `${API_BASE}/categories`,
-    access: 'Public',
-    purpose: 'List categories with their associated products',
+    access: 'Bearer Token',
+    purpose: 'List categories belonging to your account',
   },
   {
     id: 'tags-list',
     method: 'GET',
     path: `${API_BASE}/tags`,
     testPath: `${API_BASE}/tags`,
-    access: 'Public',
-    purpose: 'List all tags with linked products',
+    access: 'Bearer Token',
+    purpose: 'List tags belonging to your account',
   },
 ];
 
 const SCHEMA_TABLES = [
   {
     table: 'products',
-    columns: 'id (PK), name, description, price, quantity, category_id (FK -> categories.id)',
-    rule: 'ON DELETE RESTRICT on category_id prevents orphaned products',
+    columns: 'id (PK), user_id (FK -> users.id), name, description, price, quantity, category_id (FK -> categories.id)',
+    rule: 'Scoped to user_id; ON DELETE RESTRICT on category_id prevents orphaned products',
   },
   {
     table: 'categories',
-    columns: 'id (PK), name (UNIQUE)',
-    rule: 'Duplicate names return HTTP 409; deleting used category returns HTTP 409',
+    columns: 'id (PK), user_id (FK -> users.id), name, UNIQUE(user_id, name)',
+    rule: 'Unique per account (HTTP 409 on duplicate); non-empty categories cannot be deleted',
   },
   {
     table: 'tags',
-    columns: 'id (PK), name (UNIQUE)',
-    rule: 'Reusable labels shared across products',
+    columns: 'id (PK), user_id (FK -> users.id), name, UNIQUE(user_id, name)',
+    rule: 'Reusable per-account labels shared across your products',
   },
   {
     table: 'product_tags',
@@ -111,8 +111,8 @@ const SCHEMA_TABLES = [
   },
   {
     table: 'users',
-    columns: 'id (PK), uid (UNIQUE), username, email (UNIQUE), is_active, created_at',
-    rule: 'Synced on authenticated requests via idempotent upsert',
+    columns: 'id (PK), username (UNIQUE), email (UNIQUE), is_active',
+    rule: 'Owns isolated categories, products, and tags; new accounts start empty',
   },
 ];
 
@@ -200,7 +200,7 @@ export function OverviewApiView() {
             SheIfMent — Backend Architecture &amp; Live API
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            SheIfMent is an inventory management REST API backed by a live relational PostgreSQL database. Originally designed with FastAPI, SQLAlchemy, and Alembic, this online showcase runs the same relational model, validation rules, filtering, pagination, and protected write authentication live in the browser.
+            SheIfMent is an inventory management REST API backed by a relational PostgreSQL schema. Built with FastAPI, SQLAlchemy, and Alembic, this showcase runs the same relational model, validation rules, search, filtering, pagination, and per-user authentication live in the browser.
           </p>
         </div>
 
@@ -231,10 +231,10 @@ export function OverviewApiView() {
           </div>
           <div className="p-4">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Protected Writes
+              Per-User Isolation
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Public read access for browsing; all create, update, and delete routes require a verified Bearer token.
+              Every read and write verifies your Bearer token and scopes queries strictly to your user ID.
             </p>
           </div>
         </div>

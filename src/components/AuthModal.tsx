@@ -3,11 +3,9 @@ import { X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { validateFastApiLogin, validateFastApiRegister } from '../lib/validation.ts';
 
-type AuthModalTab = 'login' | 'register';
-
-export function FastAPIAuthModal() {
-  const { authModalOpen, closeAuthModal, loginWithFastApi, registerWithFastApi } = useAuth();
-  const [tab, setTab] = useState<AuthModalTab>('login');
+export function AuthModal() {
+  const { authModalOpen, closeAuthModal, login, register } = useAuth();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -15,10 +13,23 @@ export function FastAPIAuthModal() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!authModalOpen) return;
-    setError(null);
-    setPassword('');
-  }, [authModalOpen, tab]);
+    if (!authModalOpen) {
+      setMode('login');
+      setUsername('');
+      setEmail('');
+      setPassword('');
+      setError(null);
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAuthModal();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [authModalOpen, closeAuthModal]);
 
   if (!authModalOpen) return null;
 
@@ -26,7 +37,7 @@ export function FastAPIAuthModal() {
     e.preventDefault();
     setError(null);
 
-    if (tab === 'login') {
+    if (mode === 'login') {
       const validated = validateFastApiLogin({ email, password });
       if (!validated.ok) {
         setError(validated.error);
@@ -34,10 +45,10 @@ export function FastAPIAuthModal() {
       }
       setSubmitting(true);
       try {
-        await loginWithFastApi(validated.data.email, validated.data.password);
+        await login(validated.data.email, validated.data.password);
         setPassword('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Sign in failed.');
+        setError(err instanceof Error ? err.message : 'Sign-in failed.');
       } finally {
         setSubmitting(false);
       }
@@ -51,14 +62,10 @@ export function FastAPIAuthModal() {
     }
     setSubmitting(true);
     try {
-      await registerWithFastApi(
-        validated.data.username,
-        validated.data.email,
-        validated.data.password
-      );
+      await register(validated.data.username, validated.data.email, validated.data.password);
       setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Account registration failed.');
+      setError(err instanceof Error ? err.message : 'Registration failed.');
     } finally {
       setSubmitting(false);
     }
@@ -69,62 +76,63 @@ export function FastAPIAuthModal() {
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="fastapi-auth-modal-title"
+      aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          closeAuthModal();
+        }
+      }}
     >
-      <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl">
+      <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <h2
-            id="fastapi-auth-modal-title"
+            id="auth-modal-title"
             className="text-base font-semibold text-slate-900 dark:text-slate-100"
           >
-            {tab === 'login' ? 'Sign in to SheIfMent' : 'Create an account'}
+            {mode === 'login' ? 'Sign in' : 'Create account'}
           </h2>
           <button
             type="button"
             onClick={closeAuthModal}
-            aria-label="Close sign in dialog"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Close sign-in dialog"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-5 pt-4">
-          <div
-            role="tablist"
-            aria-label="Authentication mode"
-            className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800"
-          >
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === 'login'}
-              onClick={() => setTab('login')}
-              className={`py-1.5 text-xs font-medium rounded-md ${
-                tab === 'login'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                mode === 'login'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Sign in
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === 'register'}
-              onClick={() => setTab('register')}
-              className={`py-1.5 text-xs font-medium rounded-md ${
-                tab === 'register'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                mode === 'register'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               Create account
             </button>
           </div>
-        </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
             <div
               role="alert"
@@ -134,24 +142,24 @@ export function FastAPIAuthModal() {
             </div>
           )}
 
-          {tab === 'register' && (
+          {mode === 'register' && (
             <div>
               <label
                 htmlFor="auth-username"
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
               >
-                Username <span className="text-slate-400 font-normal">(2–50 chars)</span>
+                Name
               </label>
               <input
                 id="auth-username"
                 type="text"
+                required
                 minLength={2}
                 maxLength={50}
-                required
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="alok"
+                placeholder="Your name"
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -182,7 +190,7 @@ export function FastAPIAuthModal() {
               className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
             >
               Password{' '}
-              {tab === 'register' && (
+              {mode === 'register' && (
                 <span className="text-slate-400 font-normal">(min 8 chars)</span>
               )}
             </label>
@@ -190,9 +198,9 @@ export function FastAPIAuthModal() {
               id="auth-password"
               type="password"
               required
-              minLength={tab === 'register' ? 8 : 1}
-              maxLength={tab === 'register' ? 100 : 128}
-              autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
+              minLength={mode === 'register' ? 8 : 1}
+              maxLength={100}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -200,26 +208,13 @@ export function FastAPIAuthModal() {
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={closeAuthModal}
-              className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
-            >
-              {submitting
-                ? 'Please wait...'
-                : tab === 'login'
-                  ? 'Sign in'
-                  : 'Create account'}
-            </button>
-          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+          >
+            {submitting ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Create account'}
+          </button>
         </form>
       </div>
     </div>

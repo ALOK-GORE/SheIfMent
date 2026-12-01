@@ -48,7 +48,6 @@ export interface TagResponse {
 
 export interface UserProfile {
   id: number;
-  uid: string;
   username: string;
   email: string;
   is_active: boolean;

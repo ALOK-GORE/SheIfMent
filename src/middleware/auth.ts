@@ -1,18 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
-import { DecodedIdToken } from 'firebase-admin/auth';
-import { adminAuth } from '../lib/firebase-admin.ts';
-import { getOrCreateUser } from '../db/users.ts';
+import { verifyAccessToken } from '../lib/auth-crypto.ts';
+import { getUserById } from '../db/users.ts';
 
 export interface DbUserRecord {
   id: number;
-  uid: string;
   username: string;
   email: string;
   isActive: boolean;
 }
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
   dbUser?: DbUserRecord;
 }
 
@@ -33,19 +30,28 @@ export const requireAuth = async (
     return res.status(401).json({ detail: 'Missing bearer token.' });
   }
 
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
+  const payload = verifyAccessToken(token);
+  if (!payload) {
+    return res.status(401).json({ detail: 'Invalid or expired authentication token.' });
+  }
 
-    const email = decodedToken.email || `${decodedToken.uid}@users.sheifment.local`;
-    const dbUser = await getOrCreateUser(decodedToken.uid, email, decodedToken.name);
+  try {
+    const dbUser = await getUserById(payload.userId);
+    if (!dbUser) {
+      return res.status(401).json({ detail: 'User not found.' });
+    }
     if (!dbUser.isActive) {
       return res.status(403).json({ detail: 'User account is inactive.' });
     }
-    req.dbUser = dbUser;
+    req.dbUser = {
+      id: dbUser.id,
+      username: dbUser.username,
+      email: dbUser.email,
+      isActive: dbUser.isActive,
+    };
     return next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    return res.status(401).json({ detail: 'Invalid or expired authentication token.' });
+    console.error('Error resolving authenticated user:', error);
+    return res.status(500).json({ detail: 'Failed to verify authentication.' });
   }
 };

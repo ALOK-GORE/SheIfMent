@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -9,6 +9,8 @@ class Tag(Base):
 
     id = Column(Integer, primary_key=True)
     name = Column(String, nullable=False)
-    __table_args__ = (UniqueConstraint("name", name="uq_tags_name"),)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_tags_user_name"),)
 
+    owner = relationship("User", back_populates="tags")
     products = relationship("Product", secondary="product_tags", back_populates="tags")

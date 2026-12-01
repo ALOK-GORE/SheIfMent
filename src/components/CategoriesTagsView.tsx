@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { CategoryResponse, TagResponse } from '../types/inventory.ts';
 import { validateCategoryName, validateTagName } from '../lib/validation.ts';
@@ -7,7 +7,7 @@ interface CategoriesTagsViewProps {
   categories: CategoryResponse[];
   tags: TagResponse[];
   isAuthenticated: boolean;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onCreateCategory: (name: string) => Promise<void>;
   onUpdateCategory: (id: number, name: string) => Promise<void>;
   onDeleteCategory: (id: number) => Promise<void>;
@@ -37,11 +37,17 @@ export function CategoriesTagsView({
   const [tagError, setTagError] = useState<string | null>(null);
   const [creatingTag, setCreatingTag] = useState(false);
 
+  useEffect(() => {
+    setCategoryError(null);
+    setTagError(null);
+    setEditingCategoryId(null);
+  }, [isAuthenticated]);
+
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     setCategoryError(null);
     if (!isAuthenticated) {
-      setCategoryError('Sign in to create categories.');
+      onSignIn();
       return;
     }
     const validated = validateCategoryName(newCategoryName);
@@ -96,7 +102,7 @@ export function CategoriesTagsView({
     e.preventDefault();
     setTagError(null);
     if (!isAuthenticated) {
-      setTagError('Sign in to create tags.');
+      onSignIn();
       return;
     }
     const validated = validateTagName(newTagName);
@@ -139,16 +145,6 @@ export function CategoriesTagsView({
             Categories enforce one-to-many foreign keys (non-empty categories return HTTP 409 on delete); tags link via a many-to-many join table.
           </p>
         </div>
-
-        {!isAuthenticated && (
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-          >
-            Sign in to edit
-          </button>
-        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">

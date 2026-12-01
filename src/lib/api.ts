@@ -69,13 +69,16 @@ async function request<T>(
 }
 
 export const api = {
-  async getProducts(params: {
-    skip?: number;
-    limit?: number;
-    category_id?: number;
-    max_price?: number;
-    search?: string;
-  }): Promise<PaginatedProductsResponse> {
+  async getProducts(
+    params: {
+      skip?: number;
+      limit?: number;
+      category_id?: number;
+      max_price?: number;
+      search?: string;
+    },
+    token: string | null
+  ): Promise<PaginatedProductsResponse> {
     const skip = params.skip ?? 0;
     const requestedLimit = params.limit ?? 20;
     const fetchLimit = IS_FASTAPI_MODE ? Math.min(requestedLimit + 1, 100) : requestedLimit;
@@ -88,7 +91,9 @@ export const api = {
     if (params.search) searchParams.set('search', params.search);
     const qs = searchParams.toString();
     const res = await request<PaginatedProductsResponse | ProductResponse[]>(
-      `/products${qs ? `?${qs}` : ''}`
+      `/products${qs ? `?${qs}` : ''}`,
+      {},
+      token
     );
     return normalizeProductsPage(res, skip, requestedLimit);
   },
@@ -133,8 +138,8 @@ export const api = {
     );
   },
 
-  getCategories(): Promise<CategoryResponse[]> {
-    return request<CategoryResponse[]>('/categories');
+  getCategories(token: string | null): Promise<CategoryResponse[]> {
+    return request<CategoryResponse[]>('/categories', {}, token);
   },
 
   createCategory(name: string, token: string | null): Promise<CategoryResponse> {
@@ -157,8 +162,8 @@ export const api = {
     return request<void>(`/categories/${categoryId}`, { method: 'DELETE' }, token);
   },
 
-  getTags(): Promise<TagResponse[]> {
-    return request<TagResponse[]>('/tags');
+  getTags(token: string | null): Promise<TagResponse[]> {
+    return request<TagResponse[]>('/tags', {}, token);
   },
 
   createTag(name: string, token: string | null): Promise<TagResponse> {

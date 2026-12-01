@@ -24,20 +24,27 @@ def create_category(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        return crud_create_category(category_data, db)
+        return crud_create_category(category_data, current_user.id, db)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Category name already exists") from exc
 
 
 @router.get("", response_model=list[CategoryResponse])
-def get_all_category(db: Session = Depends(get_db)):
-    return crud_get_all_category(db)
+def get_all_category(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return crud_get_all_category(current_user.id, db)
 
 
 @router.get("/{category_id}", response_model=CategoryResponse)
-def get_category(category_id: int, db: Session = Depends(get_db)):
-    category = crud_get_category(category_id, db)
+def get_category(
+    category_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    category = crud_get_category(category_id, current_user.id, db)
     if category is None:
         raise HTTPException(status_code=404, detail="Category not found")
     return category
@@ -51,7 +58,7 @@ def update_category(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        category = crud_update_category(category_id, updated_data, db)
+        category = crud_update_category(category_id, updated_data, current_user.id, db)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Category name already exists") from exc
@@ -67,7 +74,7 @@ def delete_category(
     current_user: User = Depends(get_current_user),
 ):
     try:
-        category = crud_delete_category(category_id, db)
+        category = crud_delete_category(category_id, current_user.id, db)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Cannot delete a category that still has products") from exc

@@ -1,13 +1,20 @@
 """Idempotent seed script for SheIfMent (Neon or local PostgreSQL).
 
 Usage (inside your activated Python virtual environment, after Alembic migrations):
-    python seed.py
+    python seed.py --ensure-demo
+    python seed.py --email someone@example.com
 """
 
+import argparse
 from sqlalchemy import select
 
+from app.auth import hash_password
 from app.database import SessionLocal, get_engine
-from app.models import Category, Product, Tag
+from app.models import Category, Product, Tag, User
+
+DEMO_USERNAME = "Demo Reviewer"
+DEMO_EMAIL = "demo@sheifment.test"
+DEMO_PASSWORD = "Demo@1234"
 
 SAMPLE_CATEGORIES = [
     "Audio",
@@ -51,6 +58,14 @@ SAMPLE_PRODUCTS = [
         "tags": ["low-stock"],
     },
     {
+        "name": "Desktop Audio Interface",
+        "description": "2-in 2-out 24-bit USB-C audio interface with 48V phantom power.",
+        "price": 179.00,
+        "quantity": 9,
+        "category": "Audio",
+        "tags": ["usb-c", "compact"],
+    },
+    {
         "name": "Mechanical Keyboard 75%",
         "description": "Hot-swappable aluminum tactile keyboard with dual-mode wireless.",
         "price": 165.00,
@@ -75,6 +90,14 @@ SAMPLE_PRODUCTS = [
         "tags": ["ergonomic", "low-stock"],
     },
     {
+        "name": "4K Webcam Pro",
+        "description": "Auto-framing desk webcam with dual noise-reducing microphones.",
+        "price": 119.99,
+        "quantity": 15,
+        "category": "Peripherals",
+        "tags": ["usb-c", "bestseller"],
+    },
+    {
         "name": "NVMe External SSD 2TB",
         "description": "Rugged 10Gbps USB-C portable drive for media and backups.",
         "price": 189.99,
@@ -89,6 +112,14 @@ SAMPLE_PRODUCTS = [
         "quantity": 27,
         "category": "Storage",
         "tags": ["usb-c", "compact"],
+    },
+    {
+        "name": "Desktop RAID Enclosure",
+        "description": "Dual-bay aluminum drive dock with hardware RAID 0 and RAID 1.",
+        "price": 249.50,
+        "quantity": 5,
+        "category": "Storage",
+        "tags": ["usb-c", "low-stock"],
     },
     {
         "name": "Monitor Light Bar",
@@ -106,55 +137,112 @@ SAMPLE_PRODUCTS = [
         "category": "Lighting",
         "tags": ["compact", "low-stock"],
     },
+    {
+        "name": "Smart Ambient Strip",
+        "description": "Cuttable RGBWW desk bias light strip with USB-C power cable.",
+        "price": 39.99,
+        "quantity": 40,
+        "category": "Lighting",
+        "tags": ["usb-c", "wireless"],
+    },
 ]
 
 
-def seed() -> None:
+def _seed_items_for_user(db, user: User) -> tuple[int, int, int]:
+    category_map: dict[str, Category] = {}
+    created_categories = 0
+    for name in SAMPLE_CATEGORIES:
+        existing = db.execute(
+            select(Category).where(Category.user_id == user.id, Category.name == name)
+        ).scalar_one_or_none()
+        if existing is None:
+            existing = Category(name=name, user_id=user.id)
+            db.add(existing)
+            db.flush()
+            created_categories += 1
+        category_map[name] = existing
+
+    tag_map: dict[str, Tag] = {}
+    created_tags = 0
+    for name in SAMPLE_TAGS:
+        existing = db.execute(
+            select(Tag).where(Tag.user_id == user.id, Tag.name == name)
+        ).scalar_one_or_none()
+        if existing is None:
+            existing = Tag(name=name, user_id=user.id)
+            db.add(existing)
+            db.flush()
+            created_tags += 1
+        tag_map[name] = existing
+
+    created_products = 0
+    for item in SAMPLE_PRODUCTS:
+        existing = db.execute(
+            select(Product).where(Product.user_id == user.id, Product.name == item["name"])
+        ).scalar_one_or_none()
+        if existing is None:
+            product = Product(
+                name=item["name"],
+                description=item["description"],
+                price=item["price"],
+                quantity=item["quantity"],
+                category_id=category_map[item["category"]].id,
+                user_id=user.id,
+            )
+            product.tags = [tag_map[t] for t in item["tags"]]
+            db.add(product)
+            created_products += 1
+
+    return created_categories, created_tags, created_products
+
+
+def ensure_demo_reviewer() -> None:
+    """Create the single demo reviewer account + 14 sample products once (idempotent)."""
     db = SessionLocal(bind=get_engine())
     try:
-        category_map: dict[str, Category] = {}
-        created_categories = 0
-        for name in SAMPLE_CATEGORIES:
-            existing = db.execute(select(Category).where(Category.name == name)).scalar_one_or_none()
-            if existing is None:
-                existing = Category(name=name)
-                db.add(existing)
-                db.flush()
-                created_categories += 1
-            category_map[name] = existing
+        existing = db.execute(
+            select(User).where(User.email == DEMO_EMAIL)
+        ).scalar_one_or_none()
+        if existing is not None:
+            print(f"Demo reviewer account '{DEMO_EMAIL}' already exists; skipping seed.")
+            return
 
-        tag_map: dict[str, Tag] = {}
-        created_tags = 0
-        for name in SAMPLE_TAGS:
-            existing = db.execute(select(Tag).where(Tag.name == name)).scalar_one_or_none()
-            if existing is None:
-                existing = Tag(name=name)
-                db.add(existing)
-                db.flush()
-                created_tags += 1
-            tag_map[name] = existing
+        user = User(
+            username=DEMO_USERNAME,
+            email=DEMO_EMAIL,
+            hashed_password=hash_password(DEMO_PASSWORD),
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
 
-        created_products = 0
-        for item in SAMPLE_PRODUCTS:
-            existing = db.execute(
-                select(Product).where(Product.name == item["name"])
-            ).scalar_one_or_none()
-            if existing is None:
-                product = Product(
-                    name=item["name"],
-                    description=item["description"],
-                    price=item["price"],
-                    quantity=item["quantity"],
-                    category_id=category_map[item["category"]].id,
-                )
-                product.tags = [tag_map[t] for t in item["tags"]]
-                db.add(product)
-                created_products += 1
-
+        cats, tags, prods = _seed_items_for_user(db, user)
         db.commit()
         print(
-            f"Seed complete: +{created_categories} categories, "
-            f"+{created_tags} tags, +{created_products} products."
+            f"Demo reviewer ready ({DEMO_EMAIL}): +{cats} categories, +{tags} tags, +{prods} products."
+        )
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def seed(email: str) -> None:
+    db = SessionLocal(bind=get_engine())
+    try:
+        user = db.execute(
+            select(User).where(User.email == email.strip().lower())
+        ).scalar_one_or_none()
+        if user is None:
+            raise SystemExit(
+                f"No registered user found for '{email}'. Register that account first, then run seed.py."
+            )
+
+        cats, tags, prods = _seed_items_for_user(db, user)
+        db.commit()
+        print(
+            f"Seed complete for {user.email}: +{cats} categories, +{tags} tags, +{prods} products."
         )
     except Exception:
         db.rollback()
@@ -164,4 +252,19 @@ def seed() -> None:
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description="Seed sample inventory for a specific account.")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
+        "--ensure-demo",
+        action="store_true",
+        help="Create the demo reviewer account with 14 sample products if it does not exist yet",
+    )
+    group.add_argument(
+        "--email",
+        help="Registered account email to seed sample items into",
+    )
+    args = parser.parse_args()
+    if args.ensure_demo:
+        ensure_demo_reviewer()
+    else:
+        seed(args.email)

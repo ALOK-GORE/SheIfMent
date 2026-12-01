@@ -9,8 +9,9 @@ interface ProductModalProps {
   initialProduct: ProductResponse | null;
   categories: CategoryResponse[];
   isAuthenticated: boolean;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onClose: () => void;
+  onGoToTaxonomy: () => void;
   onSubmit: (payload: ProductPayload, productId?: number) => Promise<void>;
 }
 
@@ -22,6 +23,7 @@ export function ProductModal({
   isAuthenticated,
   onSignIn,
   onClose,
+  onGoToTaxonomy,
   onSubmit,
 }: ProductModalProps) {
   const [name, setName] = useState('');
@@ -48,7 +50,14 @@ export function ProductModal({
       setQuantity('0');
       setCategoryId(categories[0] ? String(categories[0].id) : '');
     }
-  }, [isOpen, mode, initialProduct, categories]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, mode, initialProduct, categories, onClose]);
 
   if (!isOpen) return null;
 
@@ -91,6 +100,11 @@ export function ProductModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="product-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
     >
       <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
@@ -219,22 +233,38 @@ export function ProductModal({
             >
               Category
             </label>
-            <select
-              id="product-category"
-              required
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="" disabled>
-                Select category
-              </option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
+            {categories.length === 0 ? (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3.5 py-3 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between gap-3">
+                <span>Create a category first before adding products.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onGoToTaxonomy();
+                  }}
+                  className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium whitespace-nowrap shrink-0"
+                >
+                  Create category
+                </button>
+              </div>
+            ) : (
+              <select
+                id="product-category"
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="" disabled>
+                  Select category
                 </option>
-              ))}
-            </select>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
@@ -247,7 +277,7 @@ export function ProductModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !isAuthenticated}
+              disabled={submitting || !isAuthenticated || categories.length === 0}
               className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
             >
               {submitting ? 'Saving...' : mode === 'create' ? 'Create Product' : 'Save Changes'}
