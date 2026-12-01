@@ -1,20 +1,36 @@
+from contextlib import asynccontextmanager
 import logging
 import os
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app import models  # noqa: F401, ensures every model is registered with SQLAlchemy
+from app.database import DATABASE_URL, bootstrap_database
 from app.routers.auth import router as auth_router
 from app.routers.categories import router as categories_router
 from app.routers.products import router as products_router
 from app.routers.tags import router as tags_router
+from seed import ensure_demo_reviewer
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if DATABASE_URL != "sqlite://":
+        try:
+            bootstrap_database()
+            ensure_demo_reviewer()
+        except Exception:
+            logger.exception("Startup database bootstrap failed")
+    yield
+
 
 app = FastAPI(
     title="SheIfMent Inventory API",
     description="Inventory management API built with FastAPI, SQLAlchemy, and PostgreSQL.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 cors_origins = [

@@ -566,14 +566,23 @@ const DEMO_REVIEWER = {
 
 async function ensureDemoReviewerAccount() {
   try {
-    const existing = await getUserByEmail(DEMO_REVIEWER.email);
-    if (existing) return;
-
-    const demoUser = await createUser(
-      DEMO_REVIEWER.username,
-      DEMO_REVIEWER.email,
-      DEMO_REVIEWER.password
-    );
+    let demoUser = await getUserByEmail(DEMO_REVIEWER.email);
+    if (!demoUser) {
+      demoUser = await createUser(
+        DEMO_REVIEWER.username,
+        DEMO_REVIEWER.email,
+        DEMO_REVIEWER.password
+      );
+    } else {
+      const [existingCats, existingTags, existingProds] = await Promise.all([
+        listCategories(demoUser.id),
+        listTags(demoUser.id),
+        listProducts(demoUser.id, { skip: 0, limit: 1 }),
+      ]);
+      if (existingCats.length > 0 || existingTags.length > 0 || existingProds.total > 0) {
+        return;
+      }
+    }
 
     const categoryIds = new Map<string, number>();
     for (const name of DEMO_REVIEWER.categories) {

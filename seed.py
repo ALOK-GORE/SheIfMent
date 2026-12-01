@@ -200,21 +200,31 @@ def ensure_demo_reviewer() -> None:
     """Create the single demo reviewer account + 14 sample products once (idempotent)."""
     db = SessionLocal(bind=get_engine())
     try:
-        existing = db.execute(
+        user = db.execute(
             select(User).where(User.email == DEMO_EMAIL)
         ).scalar_one_or_none()
-        if existing is not None:
-            print(f"Demo reviewer account '{DEMO_EMAIL}' already exists; skipping seed.")
-            return
-
-        user = User(
-            username=DEMO_USERNAME,
-            email=DEMO_EMAIL,
-            hashed_password=hash_password(DEMO_PASSWORD),
-            is_active=True,
-        )
-        db.add(user)
-        db.flush()
+        if user is None:
+            user = User(
+                username=DEMO_USERNAME,
+                email=DEMO_EMAIL,
+                hashed_password=hash_password(DEMO_PASSWORD),
+                is_active=True,
+            )
+            db.add(user)
+            db.flush()
+        else:
+            has_any_category = db.execute(
+                select(Category.id).where(Category.user_id == user.id).limit(1)
+            ).scalar_one_or_none()
+            has_any_tag = db.execute(
+                select(Tag.id).where(Tag.user_id == user.id).limit(1)
+            ).scalar_one_or_none()
+            has_any_product = db.execute(
+                select(Product.id).where(Product.user_id == user.id).limit(1)
+            ).scalar_one_or_none()
+            if has_any_category is not None or has_any_tag is not None or has_any_product is not None:
+                print(f"Demo reviewer account '{DEMO_EMAIL}' already populated; skipping seed.")
+                return
 
         cats, tags, prods = _seed_items_for_user(db, user)
         db.commit()
