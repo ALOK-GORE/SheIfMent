@@ -292,6 +292,7 @@ function SheIfMentShell() {
             onDeleteProduct={handleDeleteProduct}
             onSignIn={openAuthModal}
             onGoToTaxonomy={() => setActiveTab('taxonomy')}
+            onRetry={() => void refreshAll()}
           />
         ) : activeTab === 'taxonomy' ? (
           <CategoriesTagsView

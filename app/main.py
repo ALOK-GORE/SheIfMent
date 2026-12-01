@@ -1,11 +1,15 @@
+import logging
 import os
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app import models  # noqa: F401, ensures every model is registered with SQLAlchemy
 from app.routers.auth import router as auth_router
 from app.routers.categories import router as categories_router
 from app.routers.products import router as products_router
 from app.routers.tags import router as tags_router
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="SheIfMent Inventory API",
@@ -14,8 +18,10 @@ app = FastAPI(
 )
 
 cors_origins = [
-    origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173").split(",")
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173"
+    ).split(",")
     if origin.strip()
 ]
 app.add_middleware(
@@ -25,6 +31,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    headers: dict[str, str] = {}
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    if origin and origin in cors_origins:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Please try again."},
+        headers=headers,
+    )
+
 
 app.include_router(auth_router)
 app.include_router(categories_router)

@@ -28,9 +28,11 @@ SessionLocal = sessionmaker(autoflush=False, autocommit=False)
 @lru_cache(maxsize=1)
 def get_engine():
     """Create the database engine only when a real connection is needed."""
-    options = {"pool_pre_ping": True}
+    options: dict = {"pool_pre_ping": True}
     if DATABASE_URL.startswith("sqlite"):
         options["connect_args"] = {"check_same_thread": False}
+    else:
+        options["pool_recycle"] = 240
     return create_engine(DATABASE_URL, **options)
 
 

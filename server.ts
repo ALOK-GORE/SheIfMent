@@ -45,19 +45,21 @@ const allowedCorsOrigins = (
   process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173'
 )
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ''))
   .filter(Boolean);
 
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedCorsOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(null, false);
-      }
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.headers.origin?.replace(/\/$/, '');
+    const host = req.headers.host;
+    const isSameHost =
+      Boolean(origin && host) && (origin === `https://${host}` || origin === `http://${host}`);
+
+    if (!origin || isSameHost || allowedCorsOrigins.includes(origin)) {
+      callback(null, { origin: true, credentials: true });
+    } else {
+      callback(null, { origin: false });
+    }
   })
 );
 app.use(express.json());

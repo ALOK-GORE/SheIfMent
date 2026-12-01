@@ -31,12 +31,21 @@ export interface FastApiTokenResponse {
   token_type: string;
 }
 
+function isRetryableNetworkError(error: unknown): boolean {
+  return error instanceof TypeError;
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
   token?: string | null
 ): Promise<T> {
   const url = `${API_BASE}${path}`;
+  const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers as Record<string, string> | undefined),
@@ -46,10 +55,37 @@ async function request<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const maxAttempts = method === 'GET' ? 3 : 1;
+  let res: Response | null = null;
+  let lastNetworkError: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      res = await fetch(url, {
+        cache: 'no-store',
+        ...options,
+        headers,
+      });
+      lastNetworkError = null;
+      break;
+    } catch (err) {
+      lastNetworkError = err;
+      if (attempt < maxAttempts && isRetryableNetworkError(err)) {
+        await sleep(attempt * 400);
+        continue;
+      }
+      throw new ApiError(
+        0,
+        'Could not reach the server. Please check your internet connection or tap Retry.'
+      );
+    }
+  }
+
+  if (!res) {
+    throw lastNetworkError instanceof Error
+      ? lastNetworkError
+      : new ApiError(0, 'Could not reach the server.');
+  }
 
   if (res.status === 204) {
     return undefined as T;

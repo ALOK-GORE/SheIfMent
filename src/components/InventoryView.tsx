@@ -39,6 +39,7 @@ interface InventoryViewProps {
   onDeleteProduct: (product: ProductResponse) => Promise<void>;
   onSignIn: () => void;
   onGoToTaxonomy: () => void;
+  onRetry: () => void;
 }
 
 export function InventoryView({
@@ -67,6 +68,7 @@ export function InventoryView({
   onDeleteProduct,
   onSignIn,
   onGoToTaxonomy,
+  onRetry,
 }: InventoryViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
@@ -260,7 +262,15 @@ export function InventoryView({
           className="rounded-xl border border-red-300/70 dark:border-red-500/30 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-sm text-red-800 dark:text-red-300 flex items-center justify-between gap-4"
         >
           <span>{error || actionError}</span>
-          {!isAuthenticated && actionError && (
+          {error ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-3 py-1.5 text-xs font-medium rounded-md bg-red-600 hover:bg-red-700 text-white whitespace-nowrap shrink-0"
+            >
+              Retry
+            </button>
+          ) : !isAuthenticated && actionError ? (
             <button
               type="button"
               onClick={onSignIn}
@@ -268,7 +278,7 @@ export function InventoryView({
             >
               Sign in
             </button>
-          )}
+          ) : null}
         </div>
       )}
 
